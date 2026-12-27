@@ -38,6 +38,8 @@ internal class MarkWindow private constructor(private val app: Context, stop: ((
     private val stream = MarkStream()
     private lateinit var params: LayoutParams
     private var controlsActivated = false
+    private val maxObscuringOpacity
+        get() = ctx.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
 
     init {
         if (controls != null) {
@@ -52,12 +54,8 @@ internal class MarkWindow private constructor(private val app: Context, stop: ((
             setFitInsetsTypes(0)
             layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             gravity = Gravity.TOP or Gravity.START
-            // Android 12+ blocks touches passing through FLAG_NOT_TOUCHABLE overlays whose window
-            // alpha exceeds maximumObscuringOpacityForTouch. Pure annotation windows stay pass-through
-            // and keep that cap; the session window starts transparent + NOT_TOUCHABLE, then becomes
-            // fully opaque once its touchable region is restricted to the control panel.
-            alpha = BoardMetrics.windowAlpha(controls != null, false,
-                ctx.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch)
+            // Controls start hidden and untouchable until SessionOverlay sets the panel region.
+            alpha = BoardMetrics.windowAlpha(controls != null, false, maxObscuringOpacity)
             title = if (controls == null) "Skyphone Marks" else "Skyphone"
         }
         wm.addView(root, params)
@@ -65,8 +63,10 @@ internal class MarkWindow private constructor(private val app: Context, stop: ((
 
     private fun activateControls() {
         if (controls == null || controlsActivated || !root.isAttachedToWindow) return
+        val alpha = BoardMetrics.windowAlpha(true, true, maxObscuringOpacity)
+        if (alpha <= 0f) return // Never enable an invisible touch target.
         params.flags = params.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        params.alpha = BoardMetrics.windowAlpha(true, true, 1f)
+        params.alpha = alpha
         runCatching { wm.updateViewLayout(root, params) }.onSuccess { controlsActivated = true }
     }
     val attached get() = root.isAttachedToWindow
